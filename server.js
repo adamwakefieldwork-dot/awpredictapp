@@ -296,6 +296,46 @@ app.post('/api/change-password', async (req, res) => {
   res.json({ success: true });
 });
 
+// GET /api/teams — every team, for the favourite-team picker dropdown.
+app.get('/api/teams', requireLoginApi, (req, res) => {
+  const teams = db.prepare(`
+    SELECT id, name, shortname, crest FROM teams ORDER BY name
+  `).all();
+
+  res.json({ teams });
+});
+
+// GET /api/favourite-team — the logged-in user's current pick (or null).
+app.get('/api/favourite-team', requireLoginApi, (req, res) => {
+  const row = db.prepare('SELECT favouriteteamid FROM users WHERE id = ?')
+    .get(req.session.userId);
+
+  res.json({ teamId: row ? row.favouriteteamid : null });
+});
+
+// POST /api/favourite-team — saves a pick; sending null clears it.
+app.post('/api/favourite-team', requireLoginApi, (req, res) => {
+  const { teamId } = req.body;
+
+  // Verify the team really exists, so a tampered request can't store
+  // an ID that points at nothing.
+  if (teamId !== null && teamId !== undefined) {
+    const exists = db.prepare('SELECT 1 FROM teams WHERE id = ?').get(teamId);
+    if (!exists) {
+      return res.status(400).json({ error: 'Unknown team' });
+    }
+  }
+
+  try {
+    db.prepare('UPDATE users SET favouriteteamid = ? WHERE id = ?')
+      .run(teamId ?? null, req.session.userId);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // LEAGUES API — powers the header dropdown, and reports whether the
 // logged-in user OWNS each league (used to hide "League Settings" for
@@ -702,6 +742,8 @@ app.get('/api/dashboard', requireLoginApi, (req, res) => {
     SELECT
       users.id,
       users.username,
+      teams.crest AS teamcrest,
+      teams.name AS teamname,
 
       COALESCE(SUM(playersscore.leaguescore), 0) AS totalpoints,
 
@@ -757,17 +799,431 @@ app.get('/api/dashboard', requireLoginApi, (req, res) => {
 
     FROM leagueuser
     JOIN users ON users.id = leagueuser.userid
+    LEFT JOIN teams ON teams.id = users.favouriteteamid
     LEFT JOIN playersscore
       ON playersscore.userid = users.id
      AND playersscore.leagueid = leagueuser.leaguesid
     LEFT JOIN games ON games.id = playersscore.gameid
     WHERE leagueuser.leaguesid = ?
-    GROUP BY users.id, users.username
+    GROUP BY users.id, users.username, teams.crest, teams.name
     ORDER BY totalpoints DESC, users.username ASC
   `).all(currentleague);
 
   res.json({ leaderboard });
 });
+
+// ---------------------------------------------------------------------------
+// STATISTICS API — powers the "Statistics" page. Personal performance stats
+// for the logged-in user, within their current league. Everything is worked
+// out here in JS from one query of the user's predictions (a few hundred
+// rows at most), which is much easier to read and check than doing it all
+// in SQL.
+//
+// Definitions (kept consistent with the Dashboard):
+//   perfect = exact scoreline (a winning wildcard counts as perfect)
+//   correct = right result but wrong scoreline, NON-wildcard only
+//   wrong   = everything else (a lost wildcard counts as wrong)
+//
+// Best / worst week only consider gameweeks that are COMPLETE (every game
+// finished, ignoring postponed/cancelled) and where the user had at least
+// one scored prediction — otherwise a half-played week would always look
+// like the "worst" week.
+// ---------------------------------------------------------------------------
+
+app.get('/api/statistics', requireLoginApi, (req, res) => {
+  const userId = req.session.userId;
+  const currentleague = req.session.currentleague;
+
+  if (!currentleague) {
+    return res.status(400).json({ error: 'No league selected' });
+  }
+
+  try {
+    const rows = db.prepare(`
+      SELECT
+        playersscore.hometeamscore AS predhome,
+        playersscore.awayteamscore AS predaway,
+        playersscore.wildcardused,
+        COALESCE(playersscore.leaguescore, 0) AS points,
+        games.matchday,
+        games.scorefulltimehome AS acthome,
+        games.scorefulltimeaway AS actaway,
+        games.hometeamid,
+        games.awayteamid,
+        hometeam.name AS hometeamname,
+        hometeam.crest AS hometeamcrest,
+        awayteam.name AS awayteamname,
+        awayteam.crest AS awayteamcrest
+      FROM playersscore
+      JOIN games ON games.id = playersscore.gameid
+      JOIN teams AS hometeam ON hometeam.id = games.hometeamid
+      JOIN teams AS awayteam ON awayteam.id = games.awayteamid
+      WHERE playersscore.userid = ?
+        AND playersscore.leagueid = ?
+        AND playersscore.hometeamscore IS NOT NULL
+        AND playersscore.awayteamscore IS NOT NULL
+      ORDER BY games.utcdate, games.id
+    `).all(userId, currentleague);
+
+    // Gameweeks that still have games waiting to be played.
+    const incompleteWeeks = new Set(
+      db.prepare(`
+        SELECT matchday FROM games
+        GROUP BY matchday
+        HAVING SUM(CASE WHEN status NOT IN ('FINISHED', 'POSTPONED', 'CANCELLED') THEN 1 ELSE 0 END) > 0
+      `).all().map((r) => r.matchday)
+    );
+
+    const round1 = (n) => Math.round(n * 10) / 10;
+
+    function classify(r) {
+      const exact = r.predhome === r.acthome && r.predaway === r.actaway;
+      if (exact) return 'perfect';
+      if (r.wildcardused === 'yes') return 'wrong';
+      const predicted = Math.sign(r.predhome - r.predaway);
+      const actual = Math.sign(r.acthome - r.actaway);
+      return predicted === actual ? 'correct' : 'wrong';
+    }
+
+    const weeksMap = new Map();
+    const teamsMap = new Map();
+    const scorelineCounts = {};
+    const totals = { perfect: 0, correct: 0, wrong: 0, points: 0 };
+    const wildcards = { used: 0, played: 0, won: 0, points: 0 };
+
+    let playedCount = 0;
+    let predictedGoalsTotal = 0;
+    let actualGoalsTotal = 0;
+    let currentStreak = 0;
+    let bestStreak = 0;
+
+    function getWeek(matchday) {
+      if (!weeksMap.has(matchday)) {
+        weeksMap.set(matchday, {
+          gameweek: matchday,
+          points: 0,
+          predictions: 0,
+          scored: 0,
+          perfect: 0,
+          correct: 0,
+          wrong: 0,
+          complete: !incompleteWeeks.has(matchday)
+        });
+      }
+      return weeksMap.get(matchday);
+    }
+
+    function getTeam(id, name, crest) {
+      if (!teamsMap.has(id)) {
+        teamsMap.set(id, { id, name, crest, games: 0, points: 0, perfect: 0, correct: 0, wrong: 0 });
+      }
+      return teamsMap.get(id);
+    }
+
+    for (const r of rows) {
+      const week = getWeek(r.matchday);
+      week.predictions++;
+
+      const scoreline = `${r.predhome}-${r.predaway}`;
+      scorelineCounts[scoreline] = (scorelineCounts[scoreline] || 0) + 1;
+
+      if (r.wildcardused === 'yes') wildcards.used++;
+
+      const played = r.acthome !== null && r.actaway !== null;
+      if (!played) continue;
+
+      playedCount++;
+      const outcome = classify(r);
+
+      week.scored++;
+      week[outcome]++;
+      week.points += r.points;
+
+      totals[outcome]++;
+      totals.points += r.points;
+
+      predictedGoalsTotal += r.predhome + r.predaway;
+      actualGoalsTotal += r.acthome + r.actaway;
+
+      if (r.wildcardused === 'yes') {
+        wildcards.played++;
+        wildcards.points += r.points;
+        if (outcome === 'perfect') wildcards.won++;
+      }
+
+      // Both teams in the game get credit/blame for this prediction.
+      const home = getTeam(r.hometeamid, r.hometeamname, r.hometeamcrest);
+      const away = getTeam(r.awayteamid, r.awayteamname, r.awayteamcrest);
+      for (const team of [home, away]) {
+        team.games++;
+        team.points += r.points;
+        team[outcome]++;
+      }
+
+      // Streak of "hits" (perfect or correct), in kickoff order.
+      if (outcome === 'wrong') {
+        currentStreak = 0;
+      } else {
+        currentStreak++;
+        if (currentStreak > bestStreak) bestStreak = currentStreak;
+      }
+    }
+
+    // --- League rank (same ordering as the Dashboard) ---
+    const standings = db.prepare(`
+      SELECT users.id, COALESCE(SUM(playersscore.leaguescore), 0) AS total
+      FROM leagueuser
+      JOIN users ON users.id = leagueuser.userid
+      LEFT JOIN playersscore
+        ON playersscore.userid = users.id
+       AND playersscore.leagueid = leagueuser.leaguesid
+      WHERE leagueuser.leaguesid = ?
+      GROUP BY users.id, users.username
+      ORDER BY total DESC, users.username ASC
+    `).all(currentleague);
+
+    const rankIndex = standings.findIndex((s) => s.id === userId);
+
+    // --- Weeks ---
+    const weeks = [...weeksMap.values()].sort((a, b) => a.gameweek - b.gameweek);
+    const eligibleWeeks = weeks.filter((w) => w.complete && w.scored > 0);
+
+    let bestWeek = null;
+    let worstWeek = null;
+    for (const w of eligibleWeeks) {
+      if (!bestWeek || w.points > bestWeek.points) bestWeek = w;
+      if (!worstWeek || w.points < worstWeek.points) worstWeek = w;
+    }
+
+    const avgPointsPerWeek = eligibleWeeks.length > 0
+      ? round1(eligibleWeeks.reduce((sum, w) => sum + w.points, 0) / eligibleWeeks.length)
+      : null;
+
+    // --- Teams ---
+    const teams = [...teamsMap.values()].map((t) => ({
+      ...t,
+      hitRate: t.games > 0 ? (t.perfect + t.correct) / t.games : 0
+    }));
+
+    teams.sort((a, b) =>
+      b.points - a.points
+      || (b.perfect + b.correct) - (a.perfect + a.correct)
+      || a.name.localeCompare(b.name)
+    );
+
+    const bestTeam = teams.length > 0 ? teams[0] : null;
+
+    // "Toughest to predict" = lowest hit rate. Needs a few games to mean
+    // anything, so prefer teams with at least 3 scored predictions and only
+    // fall back to everyone if nobody has that many yet.
+    const toughCandidates = teams.filter((t) => t.games >= 3);
+    const toughPool = toughCandidates.length > 0 ? toughCandidates : teams;
+    const toughestTeam = toughPool.length > 0
+      ? [...toughPool].sort((a, b) =>
+          a.hitRate - b.hitRate || b.games - a.games || a.name.localeCompare(b.name)
+        )[0]
+      : null;
+
+    // --- Favourite scoreline ---
+    let favouriteScoreline = null;
+    for (const [score, count] of Object.entries(scorelineCounts)) {
+      if (!favouriteScoreline || count > favouriteScoreline.count) {
+        favouriteScoreline = { score, count };
+      }
+    }
+
+    const favRow = db.prepare('SELECT favouriteteamid FROM users WHERE id = ?').get(userId);
+    const favouriteTeamId = favRow ? favRow.favouriteteamid : null;
+
+    res.json({
+      hasData: playedCount > 0,
+      summary: {
+        totalPoints: totals.points,
+        rank: rankIndex >= 0 ? rankIndex + 1 : null,
+        members: standings.length,
+        predictionsMade: rows.length,
+        gamesScored: playedCount,
+        pendingPredictions: rows.length - playedCount,
+        avgPointsPerWeek
+      },
+      accuracy: {
+        perfect: totals.perfect,
+        correct: totals.correct,
+        wrong: totals.wrong,
+        perfectPct: playedCount > 0 ? Math.round((totals.perfect / playedCount) * 100) : null,
+        outcomePct: playedCount > 0 ? Math.round(((totals.perfect + totals.correct) / playedCount) * 100) : null
+      },
+      weeks,
+      bestWeek,
+      worstWeek,
+      eligibleWeekCount: eligibleWeeks.length,
+      teams,
+      bestTeam,
+      toughestTeam,
+      streaks: { current: currentStreak, best: bestStreak },
+      wildcards,
+      favouriteTeamId,
+      habits: {
+        favouriteScoreline,
+        avgPredictedGoals: playedCount > 0 ? round1(predictedGoalsTotal / playedCount) : null,
+        avgActualGoals: playedCount > 0 ? round1(actualGoalsTotal / playedCount) : null
+      }
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// TEAM COMPARISON API — powers the "Team Comparison" section of the
+// Statistics page. For ONE team, returns that team's most recent finished
+// games alongside what the logged-in user predicted for each, so they can
+// see how far off they were.
+//
+//   GET /api/statistics/team/:teamId?limit=5   (limit is clamped to 1–20)
+//
+// Games the user didn't predict are still returned (hasPick: false) so the
+// list really is the team's last N games; the averages in `summary` only
+// use games the user DID predict. Signed differences are "predicted minus
+// actual", so a positive number means the user predicted too many goals.
+// ---------------------------------------------------------------------------
+
+app.get('/api/statistics/team/:teamId', requireLoginApi, (req, res) => {
+  const userId = req.session.userId;
+  const currentleague = req.session.currentleague;
+
+  if (!currentleague) {
+    return res.status(400).json({ error: 'No league selected' });
+  }
+
+  const teamId = Number(req.params.teamId);
+  if (!Number.isInteger(teamId)) {
+    return res.status(400).json({ error: 'Invalid team' });
+  }
+
+  let limit = parseInt(req.query.limit, 10);
+  if (!Number.isInteger(limit)) limit = 5;
+  limit = Math.min(Math.max(limit, 1), 20);
+
+  try {
+    const team = db.prepare('SELECT id, name, crest FROM teams WHERE id = ?').get(teamId);
+    if (!team) {
+      return res.status(404).json({ error: 'Team not found' });
+    }
+
+    const rows = db.prepare(`
+      SELECT
+        games.matchday,
+        games.utcdate,
+        games.hometeamid,
+        games.scorefulltimehome AS acthome,
+        games.scorefulltimeaway AS actaway,
+        hometeam.name AS hometeamname,
+        hometeam.crest AS hometeamcrest,
+        awayteam.name AS awayteamname,
+        awayteam.crest AS awayteamcrest,
+        playersscore.hometeamscore AS predhome,
+        playersscore.awayteamscore AS predaway,
+        playersscore.wildcardused,
+        playersscore.leaguescore
+      FROM games
+      JOIN teams AS hometeam ON hometeam.id = games.hometeamid
+      JOIN teams AS awayteam ON awayteam.id = games.awayteamid
+      LEFT JOIN playersscore
+        ON playersscore.gameid = games.id
+       AND playersscore.userid = ?
+       AND playersscore.leagueid = ?
+      WHERE (games.hometeamid = ? OR games.awayteamid = ?)
+        AND games.scorefulltimehome IS NOT NULL
+        AND games.scorefulltimeaway IS NOT NULL
+      ORDER BY games.utcdate DESC, games.id DESC
+      LIMIT ?
+    `).all(userId, currentleague, teamId, teamId, limit);
+
+    const round1 = (n) => Math.round(n * 10) / 10;
+
+    // Same definitions as the rest of the Statistics page:
+    // perfect = exact score; correct = right result, non-wildcard only.
+    function classify(r) {
+      if (r.predhome === r.acthome && r.predaway === r.actaway) return 'perfect';
+      if (r.wildcardused === 'yes') return 'wrong';
+      const predicted = Math.sign(r.predhome - r.predaway);
+      const actual = Math.sign(r.acthome - r.actaway);
+      return predicted === actual ? 'correct' : 'wrong';
+    }
+
+    const tally = { predicted: 0, perfect: 0, correct: 0, wrong: 0, goalsOff: 0, predFor: 0, actFor: 0, predAgainst: 0, actAgainst: 0 };
+
+    const games = rows.map((r) => {
+      const teamIsHome = r.hometeamid === teamId;
+      const hasPick = r.predhome !== null && r.predaway !== null;
+
+      const game = {
+        gameweek: r.matchday,
+        date: r.utcdate,
+        teamIsHome,
+        hometeamname: r.hometeamname,
+        hometeamcrest: r.hometeamcrest,
+        awayteamname: r.awayteamname,
+        awayteamcrest: r.awayteamcrest,
+        acthome: r.acthome,
+        actaway: r.actaway,
+        hasPick,
+        predhome: hasPick ? r.predhome : null,
+        predaway: hasPick ? r.predaway : null,
+        wildcard: hasPick && r.wildcardused === 'yes',
+        points: hasPick ? (r.leaguescore ?? 0) : null,
+        outcome: null,
+        goalsOff: null,
+        homeDiff: null,
+        awayDiff: null
+      };
+
+      if (hasPick) {
+        game.outcome = classify(r);
+        game.homeDiff = r.predhome - r.acthome;
+        game.awayDiff = r.predaway - r.actaway;
+        game.goalsOff = Math.abs(game.homeDiff) + Math.abs(game.awayDiff);
+
+        tally.predicted++;
+        tally[game.outcome]++;
+        tally.goalsOff += game.goalsOff;
+        tally.predFor += teamIsHome ? r.predhome : r.predaway;
+        tally.actFor += teamIsHome ? r.acthome : r.actaway;
+        tally.predAgainst += teamIsHome ? r.predaway : r.predhome;
+        tally.actAgainst += teamIsHome ? r.actaway : r.acthome;
+      }
+
+      return game;
+    });
+
+    const n = tally.predicted;
+
+    res.json({
+      team,
+      limit,
+      games,
+      summary: {
+        predictedGames: n,
+        perfect: tally.perfect,
+        correct: tally.correct,
+        wrong: tally.wrong,
+        avgGoalsOff: n > 0 ? round1(tally.goalsOff / n) : null,
+        avgPredictedFor: n > 0 ? round1(tally.predFor / n) : null,
+        avgActualFor: n > 0 ? round1(tally.actFor / n) : null,
+        avgPredictedAgainst: n > 0 ? round1(tally.predAgainst / n) : null,
+        avgActualAgainst: n > 0 ? round1(tally.actAgainst / n) : null
+      }
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 
 // ---------------------------------------------------------------------------
 // LEAGUE SETTINGS API — powers the "League Settings" page.

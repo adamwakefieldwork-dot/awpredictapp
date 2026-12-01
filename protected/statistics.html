@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Statistics</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/statistics.css">
+</head>
+<body>
+
+<header class="site-header">
+    <div class="logo-box">Logo not drawn</div>
+
+    <button id="nav-toggle" class="nav-toggle" aria-label="Toggle menu">&#9776;</button>
+
+    <nav id="main-nav" class="main-nav">
+        <a href="/app/your-scores.html" class="nav-link">Your Scores</a>
+        <a href="/app/all-scores.html" class="nav-link">All Scores</a>
+        <a href="/app/dashboard.html" class="nav-link">Dashboard</a>
+        <a href="/app/statistics.html" class="nav-link active-tab">Statistics</a>
+        <a href="/app/user-settings.html" class="nav-link">User Settings</a>
+        <a href="/app/league-settings.html" id="league-settings-link" class="nav-link">League Settings</a>
+    </nav>
+
+    <select id="league-dropdown" class="league-dropdown">
+        <option>Loading leagues...</option>
+    </select>
+</header>
+
+<div class="content">
+
+    <h1 class="stats-title">Your Statistics</h1>
+
+    <div id="stats-status" class="loading-msg">Loading...</div>
+
+    <!-- Everything below is filled in by statistics.js once the data loads. -->
+    <div id="stats-content" class="stats-page" style="display:none">
+
+        <section class="stats-section">
+            <h2>Overview</h2>
+            <div id="summary-cards" class="stat-grid"></div>
+        </section>
+
+        <section class="stats-section">
+            <h2>Accuracy</h2>
+            <div id="accuracy-section"></div>
+        </section>
+
+        <section class="stats-section">
+            <h2>Best &amp; Worst Gameweek</h2>
+            <div id="week-cards" class="stat-grid"></div>
+            <p id="week-note" class="stats-note"></p>
+        </section>
+
+        <section class="stats-section">
+            <h2>Points by Gameweek</h2>
+            <div id="week-chart" class="week-chart"></div>
+            <p class="stats-note">Lighter bars are gameweeks still in progress.</p>
+        </section>
+
+        <section class="stats-section">
+            <h2>Teams</h2>
+            <div id="team-cards" class="stat-grid"></div>
+            <p class="stats-note">
+                Points from a game count towards both teams playing in it.
+                &ldquo;Toughest to predict&rdquo; is the team you get right least often
+                (teams with at least 3 scored predictions where possible).
+            </p>
+        </section>
+
+        <section class="stats-section">
+            <h2>Streaks, Wildcards &amp; Habits</h2>
+            <div id="habit-cards" class="stat-grid"></div>
+        </section>
+
+        <section class="stats-section">
+            <h2>Results by Team</h2>
+            <div class="table-scroll">
+                <table class="stats-table">
+                    <thead>
+                        <tr>
+                            <th class="team-col-header">Team</th>
+                            <th>Games</th>
+                            <th>Perfect</th>
+                            <th>Correct</th>
+                            <th>Wrong</th>
+                            <th>Points</th>
+                        </tr>
+                    </thead>
+                    <tbody id="team-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="stats-section">
+            <h2>Team Comparison</h2>
+
+            <div class="compare-controls">
+                <label for="compare-team">Team</label>
+                <select id="compare-team">
+                    <option value="">Choose a team&hellip;</option>
+                </select>
+
+                <label for="compare-limit">Show last</label>
+                <select id="compare-limit">
+                    <option value="5">5 games</option>
+                    <option value="10">10 games</option>
+                </select>
+            </div>
+
+            <p id="compare-status" class="stats-note">Choose a team to compare your predictions with what actually happened.</p>
+
+            <div id="compare-summary" class="stat-grid"></div>
+
+            <div id="compare-table-wrap" class="table-scroll" style="display:none">
+                <table class="stats-table compare-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th class="team-col-header">Match</th>
+                            <th>Your pick</th>
+                            <th>Actual</th>
+                            <th>Outcome</th>
+                            <th>Off by</th>
+                            <th>Points</th>
+                        </tr>
+                    </thead>
+                    <tbody id="compare-table-body"></tbody>
+                </table>
+            </div>
+
+            <p id="compare-legend" class="stats-note" style="display:none">
+                The team you chose is shown in bold. &ldquo;Off by&rdquo; adds up the goals you were out by on both sides;
+                the small figures show each side as predicted minus actual, so <strong>+1</strong> means you predicted
+                one goal too many and <strong>&minus;1</strong> one too few. Games you didn&rsquo;t predict are greyed out
+                and left out of the averages.
+            </p>
+        </section>
+
+    </div>
+
+</div>
+
+<script src="/site-header.js"></script>
+<script src="/statistics.js"></script>
+
+</body>
+</html>

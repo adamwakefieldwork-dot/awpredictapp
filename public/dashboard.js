@@ -3,6 +3,9 @@
 // no separate rank calculation needed, the SQL already sorted
 // everyone by totalpoints descending.
 //
+// Each player's favourite team crest (if they've picked one on the User
+// Settings page) is shown next to their name.
+//
 // Two accuracy metrics, both out of games actually played + predicted:
 //   Perfect Accuracy  = perfect / gamesplayedpredicted
 //                        ("how often do they nail the exact score?")
@@ -83,6 +86,8 @@ function buildGrid(leaderboard) {
         return {
             rank,
             username: player.username,
+            teamcrest: player.teamcrest,
+            teamname: player.teamname,
             totalpoints: player.totalpoints,
             perfectcount: player.perfectcount,
             correctcount: player.correctcount,
@@ -97,7 +102,44 @@ function buildGrid(leaderboard) {
     // --- COLUMN DEFINITIONS ---
     const columnDefs = [
         { field: 'rank', headerName: 'Rank', width: 90, sortable: false, filter: false, cellClass: 'rank-col' },
-        { field: 'username', headerName: 'Player', flex: 1, minWidth: 140, sortable: false, filter: false, cellClass: 'player-col' },
+        {
+            field: 'username',
+            headerName: 'Player',
+            flex: 1,
+            minWidth: 160,
+            sortable: false,
+            filter: false,
+            cellClass: 'player-col',
+            // Built with DOM elements + textContent (not an HTML string) on
+            // purpose: usernames are typed by users, so putting one into an
+            // HTML string would let someone pick a username containing
+            // markup/script. This way the name is always treated as plain text.
+            cellRenderer: (params) => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'player-cell';
+
+                if (params.data.teamcrest) {
+                    const img = document.createElement('img');
+                    img.className = 'player-team-crest';
+                    img.src = params.data.teamcrest;
+                    img.alt = params.data.teamname ? `${params.data.teamname} crest` : '';
+                    img.title = params.data.teamname || '';
+                    img.onerror = () => { img.style.visibility = 'hidden'; };
+                    wrapper.appendChild(img);
+                } else {
+                    // Empty spacer keeps names lined up for players with no team
+                    const spacer = document.createElement('span');
+                    spacer.className = 'player-crest-spacer';
+                    wrapper.appendChild(spacer);
+                }
+
+                const name = document.createElement('span');
+                name.textContent = params.value;
+                wrapper.appendChild(name);
+
+                return wrapper;
+            }
+        },
         { field: 'totalpoints', headerName: 'Points', width: 100, sortable: false, filter: false, cellClass: 'points-col' },
         { field: 'perfectcount', headerName: 'Perfect', width: 100, sortable: false, filter: false },
         { field: 'correctcount', headerName: 'Correct', width: 100, sortable: false, filter: false },

@@ -6,6 +6,23 @@
     <title>User Settings</title>
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/user-settings.css">
+
+    <!-- Styling for the favourite-team picker. Kept here so this file works
+         on its own; you can move these rules into user-settings.css if you
+         prefer. -->
+    <style>
+        .team-picker {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .team-crest-preview {
+            width: 40px;
+            height: 40px;
+            object-fit: contain;
+        }
+    </style>
 </head>
 <body>
 
@@ -29,8 +46,8 @@
 
 <div class="content">
 
-    <!-- Two independent forms, each with its own Save button and
-         message — a mistake in one shouldn't block or clear the other. -->
+    <!-- Independent forms, each with its own Save button and
+         message — a mistake in one shouldn't block or clear the others. -->
 
     <div class="settings-box">
         <h2>Change Username</h2>
@@ -42,6 +59,25 @@
 
         <p id="username-message" class="save-message"></p>
         <button id="username-save-button" class="btn-save">Save Username</button>
+    </div>
+
+    <div class="settings-box">
+        <h2>Favourite Team</h2>
+
+        <div class="settings-row">
+            <label for="team-select">Team you support</label>
+            <div class="team-picker">
+                <select id="team-select">
+                    <option value="">No team selected</option>
+                </select>
+                <!-- A dropdown can't show images inside its options, so the
+                     crest of whatever is selected is previewed here. -->
+                <img id="team-crest-preview" class="team-crest-preview" alt="" style="display:none">
+            </div>
+        </div>
+
+        <p id="team-message" class="save-message"></p>
+        <button id="team-save-button" class="btn-save">Save Team</button>
     </div>
 
     <div class="settings-box">

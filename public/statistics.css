@@ -1,0 +1,342 @@
+.stats-title {
+    text-align: center;
+    color: #1b4b66;
+    margin: 24px 0 16px 0;
+}
+
+.loading-msg {
+    text-align: center;
+    color: #666;
+    padding: 20px;
+}
+
+.stats-page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 16px 40px 16px;
+}
+
+.stats-section {
+    margin-bottom: 32px;
+}
+
+.stats-section h2 {
+    color: #1b4b66;
+    font-size: 1.2rem;
+    margin: 0 0 14px 0;
+    padding-bottom: 6px;
+    border-bottom: 2px solid #4a6fa5;
+}
+
+.stats-note {
+    color: #666;
+    font-size: 0.85rem;
+    margin: 10px 0 0 0;
+}
+
+/* =========================================================
+   STAT CARDS
+   ========================================================= */
+.stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+}
+
+.stat-card {
+    background: #ffffff;
+    border: 1px solid #d5dde8;
+    border-left: 5px solid #4a6fa5;
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.stat-card.best {
+    border-left-color: #2e9e5b;
+}
+
+.stat-card.worst {
+    border-left-color: #cf4a4a;
+}
+
+.stat-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #666;
+    margin-bottom: 6px;
+}
+
+.stat-value {
+    font-size: 1.7rem;
+    font-weight: bold;
+    color: #1b4b66;
+    line-height: 1.2;
+}
+
+.stat-sub {
+    margin-top: 6px;
+    font-size: 0.85rem;
+    color: #555;
+}
+
+/* Cards that show a team crest next to the text */
+.stat-team {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.stat-team-crest {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.stat-team-name {
+    font-weight: bold;
+    color: #323232;
+    margin-bottom: 2px;
+}
+
+/* =========================================================
+   ACCURACY BAR
+   ========================================================= */
+.accuracy-bar {
+    display: flex;
+    height: 30px;
+    border-radius: 15px;
+    overflow: hidden;
+    background: #e5e9ef;
+    margin-bottom: 12px;
+}
+
+.accuracy-seg {
+    height: 100%;
+}
+
+.seg-perfect { background: #2e9e5b; }
+.seg-correct { background: #e0a21b; }
+.seg-wrong   { background: #cf4a4a; }
+
+.accuracy-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    font-size: 0.9rem;
+    color: #333;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.legend-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+/* =========================================================
+   WEEK CHART (plain HTML/CSS bars — no chart library needed)
+   ========================================================= */
+.week-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    min-height: 210px;
+    padding: 24px 8px 0 8px;
+    overflow-x: auto;
+    background: #ffffff;
+    border: 1px solid #d5dde8;
+    border-radius: 12px;
+}
+
+.week-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 36px;
+}
+
+.week-value {
+    font-size: 0.75rem;
+    font-weight: bold;
+    color: #1b4b66;
+    margin-bottom: 4px;
+}
+
+.week-bar {
+    width: 26px;
+    background: #4a6fa5;
+    border-radius: 4px 4px 0 0;
+}
+
+.week-bar.partial { background: #b8c7dd; }
+.week-bar.best    { background: #2e9e5b; }
+.week-bar.worst   { background: #cf4a4a; }
+
+.week-label {
+    font-size: 0.75rem;
+    color: #555;
+    padding: 6px 0 8px 0;
+}
+
+/* =========================================================
+   TEAM TABLE
+   ========================================================= */
+.table-scroll {
+    overflow-x: auto;
+    border: 2px solid #4a6fa5;
+    border-radius: 12px;
+}
+
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #ffffff;
+}
+
+.stats-table th,
+.stats-table td {
+    padding: 10px 14px;
+    border-bottom: 1px solid #eee;
+    text-align: center;
+}
+
+.stats-table thead th {
+    background-color: #1b4b66;
+    color: white;
+}
+
+.stats-table .team-col-header,
+.stats-table .team-cell {
+    text-align: left;
+}
+
+.team-cell-inner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.team-table-crest {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.stats-table td.points-cell {
+    font-weight: bold;
+    color: #1b4b66;
+}
+
+/* =========================================================
+   SMALL SCREENS
+   ========================================================= */
+@media (max-width: 600px) {
+    .stat-value {
+        font-size: 1.4rem;
+    }
+}
+
+/* =========================================================
+   TEAM COMPARISON
+   ========================================================= */
+.compare-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-bottom: 14px;
+}
+
+.compare-controls label {
+    font-weight: 600;
+    color: #1b4b66;
+}
+
+.compare-controls select {
+    padding: 8px 10px;
+    border: 2px solid #4a6fa5;
+    border-radius: 8px;
+    background: #ffffff;
+    font: inherit;
+    min-width: 180px;
+}
+
+#compare-summary {
+    margin: 14px 0;
+}
+
+.compare-table td.match-cell {
+    text-align: left;
+}
+
+.match-inner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.compare-crest {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.match-team.selected {
+    font-weight: bold;
+    color: #1b4b66;
+}
+
+.match-sep {
+    color: #888;
+    font-size: 0.85rem;
+}
+
+.compare-table tr.row-perfect { background: #e6f4ec; }
+.compare-table tr.row-correct { background: #fdf3dc; }
+.compare-table tr.row-wrong   { background: #fbe6e6; }
+.compare-table tr.row-nopick  { color: #888; }
+
+.date-sub,
+.off-sub {
+    display: block;
+    font-size: 0.75rem;
+    color: #666;
+}
+
+.badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.badge-perfect { background: #2e9e5b; }
+.badge-correct { background: #e0a21b; }
+.badge-wrong   { background: #cf4a4a; }
+.badge-nopick  { background: #aab3c0; }
+
+.wildcard-star {
+    color: #e0a21b;
+    margin-left: 4px;
+}
+
+.score-cell {
+    font-weight: bold;
+    white-space: nowrap;
+}

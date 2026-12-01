@@ -104,3 +104,27 @@
     color: #666;
     padding: 20px;
 }
+
+/* =========================================================
+   PLAYER CELL — favourite team crest + username
+   Used by the Player column's cell renderer in dashboard.js.
+   The spacer keeps usernames lined up for players who haven't
+   picked a team yet (same width as a crest, but empty).
+   ========================================================= */
+.player-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 100%;
+}
+
+.player-team-crest,
+.player-crest-spacer {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+}
+
+.player-team-crest {
+    object-fit: contain;
+}
